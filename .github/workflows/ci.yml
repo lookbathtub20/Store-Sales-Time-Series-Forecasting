@@ -1,0 +1,39 @@
+name: CI Quality Gates
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Syntax check
+        run: |
+          python -m compileall -q ingestion_api medallion_etl ml_pipeline pipeline_trigger serving_api tests
+
+      - name: Lint critical errors (repo) and style (tests)
+        run: |
+          ruff check --select E9,F63,F7,F82 .
+          ruff check tests/
+
+      - name: Run smoke tests
+        run: |
+          python -m pytest -v
