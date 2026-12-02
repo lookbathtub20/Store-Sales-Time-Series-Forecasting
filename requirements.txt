@@ -6,3 +6,7 @@ azure-cosmos
 pandas
 python-dotenv
 pyjwt
+numpy
+joblib
+lightgbm
+scikit-learn

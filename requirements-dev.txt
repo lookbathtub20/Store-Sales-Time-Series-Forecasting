@@ -1,8 +1,0 @@
--r requirements.txt
-numpy
-joblib
-lightgbm
-scikit-learn
-pytest
-httpx
-ruff

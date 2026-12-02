@@ -23,7 +23,7 @@ End-to-end local data & ML pipeline using **Azurite** (Blob Storage), **Azure Co
   ```
 - Install dependencies:
   ```powershell
-  pip install -r requirements-dev.txt
+  pip install -r requirements.txt
   ```
 
 ### 2. Run the Services
@@ -52,6 +52,7 @@ python medallion_etl/silver_to_gold.py
 
 ## Running Tests & Checks
 ```powershell
+pip install pytest httpx
 python -m compileall ingestion_api medallion_etl ml_pipeline pipeline_trigger serving_api tests
 pytest -v
 ```
