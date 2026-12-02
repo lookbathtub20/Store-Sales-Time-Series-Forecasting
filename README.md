@@ -4,6 +4,46 @@ End-to-end local data & ML pipeline using **Azurite** (Blob Storage), **Azure Co
 
 ## Architecture
 
+```mermaid
+flowchart TD
+    %% 1. Ingestion
+    CSV["Local CSV Files\ntrain/test, stores, oil, transactions, holidays_events"] -->|"POST /upload/{dataset_name}"| ING["ingestion_api/main.py\nFastAPI on :8000"]
+    ING -->|"Upload {dataset}/{YYYY-MM-DD}/{file}.csv"| RAW["Azurite Blob Storage\nContainer: raw-zone"]
+
+    %% 2. Event Trigger
+    RAW -->|"Poll every 5s & compare ETags"| WATCH["pipeline_trigger/watcher.py\nState: blob_state.json"]
+
+    %% 3. Medallion ETL + ML Pipeline
+    WATCH -->|"Step 1"| BRONZE["medallion_etl/blob_to_bronze.py\nDownload latest CSVs, left-join, cap 300k rows"]
+    RAW -.->|"load_latest_csv"| BRONZE
+    BRONZE -->|"Parallel upsert"| C_BRONZE[("Cosmos DB\nbronze_sales")]
+
+    WATCH -->|"Step 2"| SILVER["medallion_etl/bronze_to_silver.py\nCalendar features, ffill/bfill oil, holiday & numeric clean"]
+    C_BRONZE -->|"Read by family partition"| SILVER
+    SILVER -->|"Parallel upsert"| C_SILVER[("Cosmos DB\nsilver_sales")]
+
+    WATCH -->|"Step 3"| TRAIN["ml_pipeline/train_model.py\nTop 5 families, lags/rolling means, LightGBM 70/10/20"]
+    C_SILVER -->|"Query Top 5 families"| TRAIN
+    TRAIN -->|"Upload lgbm_family.joblib"| WEIGHTS["Azurite Blob Storage\nContainer: model-weights"]
+    TRAIN -->|"Write metrics"| METRICS["ml_pipeline/model_metrics.json"]
+
+    WATCH -->|"Step 4"| GOLD["medallion_etl/silver_to_gold.py\nCompute family KPIs & merge model metrics"]
+    C_SILVER -->|"Query per family"| GOLD
+    METRICS -->|"Read metrics"| GOLD
+    GOLD -->|"Upsert summary"| C_GOLD[("Cosmos DB\ngold_demand_summary")]
+
+    %% 4. Serving & RBAC
+    WATCH -->|"Step 5: POST /model/reload"| SERVE["serving_api/main.py + rbac.py\nFastAPI RBAC on :8001"]
+    USERS[("Cosmos DB\nusers: owner1 / emp1")] <-->|"POST /auth/login (JWT HS256)"| SERVE
+    WEIGHTS -->|"Download & cache .joblib"| SERVE
+    C_SILVER -->|"GET /silver (employee + owner)"| SERVE
+    C_GOLD -->|"GET /gold (owner only)"| SERVE
+    SERVE -->|"GET /model/available & POST /model/prediction"| CLIENT["API Clients\n(employee / owner)"]
+
+    %% 5. CI Quality Gates
+    GIT["Git Push / PR\nmaster / main"] --> CI[".github/workflows/ci.yml\ncompileall -> ruff -> pytest (tests/test_smoke.py)"]
+```
+
 1. **Raw Ingestion (`ingestion_api/main.py`)** — FastAPI service (`:8000`) accepting `.csv` uploads (`POST /upload/{dataset_name}`) into the `raw-zone` Blob container and listing blobs (`GET /blobs`).
 2. **Medallion ETL (`medallion_etl/`)**
    - `blob_to_bronze.py`: Loads raw CSVs (`train` or `test` fallback, `stores`, `oil`, `transactions`, `holidays_events`), performs left joins, and upserts into Cosmos DB `bronze_sales`.
