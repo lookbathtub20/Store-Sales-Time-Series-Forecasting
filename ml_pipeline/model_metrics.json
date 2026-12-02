@@ -1,0 +1,127 @@
+[
+  {
+    "id": "lgbm_grocery_i",
+    "family": "GROCERY I",
+    "model_name": "LightGBM",
+    "weights_blob_path": "model-weights/lgbm_grocery_i.joblib",
+    "total_rows": 9091,
+    "nonzero_rows": 9040,
+    "split_counts": {
+      "train_70": 6363,
+      "val_10": 909,
+      "test_20": 1819
+    },
+    "validation_loss": {
+      "val_mae": 387.5908,
+      "val_rmse": 536.38,
+      "val_rmsle": 0.1126
+    },
+    "test_metrics": {
+      "rmse": 693.0104,
+      "mae": 463.7389,
+      "rmsle": 0.139,
+      "r2_score": 0.9279
+    },
+    "trained_at": "2026-12-02T09:52:20.240366+00:00"
+  },
+  {
+    "id": "lgbm_beverages",
+    "family": "BEVERAGES",
+    "model_name": "LightGBM",
+    "weights_blob_path": "model-weights/lgbm_beverages.joblib",
+    "total_rows": 9091,
+    "nonzero_rows": 9040,
+    "split_counts": {
+      "train_70": 6363,
+      "val_10": 909,
+      "test_20": 1819
+    },
+    "validation_loss": {
+      "val_mae": 398.3464,
+      "val_rmse": 620.5049,
+      "val_rmsle": 0.1667
+    },
+    "test_metrics": {
+      "rmse": 799.4523,
+      "mae": 487.5531,
+      "rmsle": 0.1983,
+      "r2_score": 0.892
+    },
+    "trained_at": "2026-12-02T09:52:20.240366+00:00"
+  },
+  {
+    "id": "lgbm_produce",
+    "family": "PRODUCE",
+    "model_name": "LightGBM",
+    "weights_blob_path": "model-weights/lgbm_produce.joblib",
+    "total_rows": 9091,
+    "nonzero_rows": 9040,
+    "split_counts": {
+      "train_70": 6363,
+      "val_10": 909,
+      "test_20": 1819
+    },
+    "validation_loss": {
+      "val_mae": 188.124,
+      "val_rmse": 291.8608,
+      "val_rmsle": 0.1275
+    },
+    "test_metrics": {
+      "rmse": 303.597,
+      "mae": 200.962,
+      "rmsle": 0.1387,
+      "r2_score": 0.9811
+    },
+    "trained_at": "2026-12-02T09:52:20.240366+00:00"
+  },
+  {
+    "id": "lgbm_cleaning",
+    "family": "CLEANING",
+    "model_name": "LightGBM",
+    "weights_blob_path": "model-weights/lgbm_cleaning.joblib",
+    "total_rows": 9091,
+    "nonzero_rows": 9040,
+    "split_counts": {
+      "train_70": 6363,
+      "val_10": 909,
+      "test_20": 1819
+    },
+    "validation_loss": {
+      "val_mae": 233.3798,
+      "val_rmse": 622.9056,
+      "val_rmsle": 0.2914
+    },
+    "test_metrics": {
+      "rmse": 512.5684,
+      "mae": 250.0282,
+      "rmsle": 0.2874,
+      "r2_score": 0.5912
+    },
+    "trained_at": "2026-12-02T09:52:20.240366+00:00"
+  },
+  {
+    "id": "lgbm_dairy",
+    "family": "DAIRY",
+    "model_name": "LightGBM",
+    "weights_blob_path": "model-weights/lgbm_dairy.joblib",
+    "total_rows": 9091,
+    "nonzero_rows": 9040,
+    "split_counts": {
+      "train_70": 6363,
+      "val_10": 909,
+      "test_20": 1819
+    },
+    "validation_loss": {
+      "val_mae": 72.6859,
+      "val_rmse": 101.3747,
+      "val_rmsle": 0.115
+    },
+    "test_metrics": {
+      "rmse": 135.3541,
+      "mae": 87.1219,
+      "rmsle": 0.137,
+      "r2_score": 0.9498
+    },
+    "trained_at": "2026-12-02T09:52:20.240366+00:00"
+  }
+]
