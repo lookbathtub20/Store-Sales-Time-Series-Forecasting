@@ -1,0 +1,9 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --cov --cov-report=term-missing --cov-report=xml"
+
+[tool.coverage.run]
+source = ["ingestion_api", "serving_api", "medallion_etl"]
+
+[tool.coverage.report]
+fail_under = 85
