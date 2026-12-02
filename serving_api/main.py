@@ -6,14 +6,23 @@ import pandas as pd
 from azure.cosmos import CosmosClient
 from azure.storage.blob import BlobServiceClient
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from pydantic import BaseModel
+from serving_api.rbac import (
+    authenticate_user,
+    create_access_token,
+    require_role,
+    seed_default_users,
+)
 
-load_dotenv()
+load_dotenv(override=True)
 
-app = FastAPI(title="StoreSales Medallion Serving API")
+app = FastAPI(title="StoreSales Medallion RBAC API")
 
-# 1. Connect to Cosmos DB & Azurite Blob Storage
+# Seed default users (owner1 / owner123 and emp1 / emp123) on startup
+seed_default_users()
+
+# Cosmos DB & Azurite Blob Clients
 cosmos_client = CosmosClient(
     os.environ["COSMOS_ENDPOINT"],
     os.environ["COSMOS_KEY"],
@@ -31,22 +40,14 @@ weights_container = blob_service.get_container_client("model-weights")
 MODEL_CACHE = {}
 
 
-# 2. Header-Based RBAC Dependency
-def require_role(allowed_roles: list[str]):
-    def checker(x_role: str = Header(..., description="User role: 'owner' or 'employee'")):
-        role = x_role.strip().lower()
-        if role not in allowed_roles:
-            raise HTTPException(
-                status_code=403,
-                detail=f"Access denied for role '{role}'. Required: {allowed_roles}",
-            )
-        return role
-    return checker
+class LoginRequest(BaseModel):
+    username: str
+    password: str
 
 
 class PredictionRequest(BaseModel):
+    model_name: str = "lgbm"          # Choose which model weights to load from Blob
     family: str = "GROCERY I"
-    model_name: str = "lgbm"
     store_nbr: int = 1
     store_type: str = "A"
     cluster: int = 5
@@ -66,7 +67,7 @@ class PredictionRequest(BaseModel):
     rolling_mean_30: float = 2050.0
 
 
-def load_model_bundle(model_name: str, family: str):
+def load_model_weights(model_name: str, family: str):
     safe_fam = family.lower().replace(" ", "_").replace("/", "_").replace(",", "_")
     blob_name = f"{model_name.lower()}_{safe_fam}.joblib"
 
@@ -80,19 +81,32 @@ def load_model_bundle(model_name: str, family: str):
             detail=f"Model weights '{blob_name}' not found in Blob Storage.",
         )
 
-    raw_bytes = blob_client.download_blob().readall()
-    bundle = joblib.load(io.BytesIO(raw_bytes))
+    bundle = joblib.load(io.BytesIO(blob_client.download_blob().readall()))
     MODEL_CACHE[blob_name] = bundle
     return bundle
 
 
-# 3. Endpoints
+# --- Auth ---
+@app.post("/auth/login")
+def login(req: LoginRequest):
+    user = authenticate_user(req.username, req.password)
+    token = create_access_token(user["username"], user["role"])
+    return {"access_token": token, "token_type": "bearer", "role": user["role"]}
+
+
+# --- Model Weights & Prediction (Owner + Employee) ---
+@app.get("/model/available")
+def list_available_models(user: dict = Depends(require_role(["owner", "employee"]))):
+    blobs = [b.name for b in weights_container.list_blobs()]
+    return {"user": user["username"], "available_weights": blobs}
+
+
 @app.post("/model/prediction")
 def predict_sales(
     req: PredictionRequest,
-    role: str = Depends(require_role(["owner", "employee"])),
+    user: dict = Depends(require_role(["owner", "employee"])),
 ):
-    bundle = load_model_bundle(req.model_name, req.family)
+    bundle = load_model_weights(req.model_name, req.family)
     model = bundle["model"]
     features = bundle["features"]
 
@@ -121,15 +135,17 @@ def predict_sales(
     pred_sales = float(np.clip(np.expm1(model.predict(X))[0], 0, None))
 
     return {
-        "family": req.family,
+        "requested_by": user["username"],
+        "role": user["role"],
         "model_used": req.model_name,
+        "family": req.family,
         "predicted_sales": round(pred_sales, 2),
-        "requested_by_role": role,
     }
 
 
+# --- Gold Layer (Owner ONLY) ---
 @app.get("/gold")
-def get_gold_stats(role: str = Depends(require_role(["owner"]))):
+def get_gold_layer(user: dict = Depends(require_role(["owner"]))):
     items = list(
         gold_container.query_items(
             query="SELECT * FROM c",
@@ -137,14 +153,15 @@ def get_gold_stats(role: str = Depends(require_role(["owner"]))):
         )
     )
     cleaned = [{k: v for k, v in item.items() if not k.startswith("_")} for item in items]
-    return {"role": role, "count": len(cleaned), "gold_stats": cleaned}
+    return {"user": user["username"], "role": user["role"], "count": len(cleaned), "gold_data": cleaned}
 
 
+# --- Silver Layer (Employee + Owner) ---
 @app.get("/silver")
-def get_silver_data(
-    family: str = Query("GROCERY I", description="Product family partition"),
+def get_silver_layer(
+    family: str = Query("GROCERY I"),
     limit: int = Query(20, ge=1, le=200),
-    role: str = Depends(require_role(["employee", "owner"])),
+    user: dict = Depends(require_role(["employee", "owner"])),
 ):
     items = list(
         silver_container.query_items(
@@ -154,4 +171,4 @@ def get_silver_data(
         )
     )
     cleaned = [{k: v for k, v in item.items() if not k.startswith("_")} for item in items]
-    return {"role": role, "family": family, "count": len(cleaned), "records": cleaned}
+    return {"user": user["username"], "role": user["role"], "family": family, "records": cleaned}
