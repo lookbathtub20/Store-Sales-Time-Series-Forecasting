@@ -172,3 +172,8 @@ def get_silver_layer(
     )
     cleaned = [{k: v for k, v in item.items() if not k.startswith("_")} for item in items]
     return {"user": user["username"], "role": user["role"], "family": family, "records": cleaned}
+
+@app.post("/model/reload")
+def reload_model_cache():
+    MODEL_CACHE.clear()
+    return {"status": "Model cache cleared. Next prediction will load fresh weights from Blob."}
