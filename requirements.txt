@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+python-multipart
+azure-storage-blob
+azure-cosmos
+pandas
+python-dotenv
+pyjwt
