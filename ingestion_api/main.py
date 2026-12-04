@@ -1,37 +1,87 @@
+import asyncio
+import hashlib
 import os
-from datetime import datetime, timezone
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from azure.core.exceptions import ResourceExistsError, ResourceNotFoundError
 from azure.storage.blob import BlobServiceClient
+from dotenv import load_dotenv
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 
-app = FastAPI(title="Raw Ingestion API")
+load_dotenv(override=True)
 
-conn_str = os.environ["AZURE_STORAGE_CONNECTION_STRING"]
-blob_service = BlobServiceClient.from_connection_string(conn_str)
-container_client = blob_service.get_container_client("raw-zone")
+app = FastAPI(title="StoreSales Idempotent Ingestion API")
 
-@app.on_event("startup")
-def ensure_container():
-    if not container_client.exists():
-        container_client.create_container()
+RAW_CONTAINER = os.getenv("RAW_BLOB_CONTAINER", "raw-zone")
 
-@app.post("/upload/{dataset_name}")
-async def upload_raw_file(dataset_name: str, file: UploadFile = File(...)):
-    if not file.filename.endswith(".csv"):
+blob_service = BlobServiceClient.from_connection_string(
+    os.environ["AZURE_STORAGE_CONNECTION_STRING"]
+)
+raw_container = blob_service.get_container_client(RAW_CONTAINER)
+if not raw_container.exists():
+    raw_container.create_container()
+
+
+@app.post("/upload")
+async def upload_csv(
+    file: UploadFile = File(...),
+    simulate_delay: int = Query(0, ge=0, le=30, description="Optional delay (seconds) to test concurrent lock"),
+):
+    if not file.filename.lower().endswith(".csv"):
         raise HTTPException(status_code=400, detail="Only .csv files are allowed.")
 
-    date_prefix = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    blob_path = f"{dataset_name}/{date_prefix}/{file.filename}"
+    lock_client = raw_container.get_blob_client(f"_locks/{file.filename}.lock")
 
-    content = await file.read()
-    container_client.upload_blob(name=blob_path, data=content, overwrite=True)
+    # 1. Acquire atomic in-flight lock for this filename
+    try:
+        lock_client.upload_blob(data=b"LOCKED", overwrite=False)
+    except ResourceExistsError:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Upload already in progress for '{file.filename}'. Try again after it completes.",
+        )
 
-    return {
-        "status": "uploaded",
-        "dataset": dataset_name,
-        "blob_path": blob_path,
-        "size_bytes": len(content),
-    }
+    try:
+        content = await file.read()
+        if not content:
+            raise HTTPException(status_code=400, detail="Uploaded CSV file is empty.")
 
-@app.get("/blobs")
-def list_blobs():
-    return {"blobs": [b.name for b in container_client.list_blobs()]}
+        # Optional delay so you can visibly test two overlapping uploads
+        if simulate_delay > 0:
+            await asyncio.sleep(simulate_delay)
+
+        file_hash = hashlib.sha256(content).hexdigest()
+        csv_client = raw_container.get_blob_client(file.filename)
+
+        # 2. Check if identical content is already stored (allows updated versions, blocks exact duplicates)
+        try:
+            props = csv_client.get_blob_properties()
+            existing_hash = (props.metadata or {}).get("sha256")
+            if existing_hash == file_hash:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "message": f"Identical '{file.filename}' already exists (no changes detected).",
+                        "sha256": file_hash,
+                    },
+                )
+        except ResourceNotFoundError:
+            pass  # First time this filename is being uploaded
+
+        # 3. Upload / overwrite with new version
+        csv_client.upload_blob(
+            data=content,
+            overwrite=True,
+            metadata={"sha256": file_hash},
+        )
+
+        return {
+            "status": "uploaded",
+            "filename": file.filename,
+            "sha256": file_hash,
+            "size_bytes": len(content),
+        }
+    finally:
+        # 4. Always release the in-flight lock once finished (success or error)
+        try:
+            lock_client.delete_blob()
+        except ResourceNotFoundError:
+            pass
